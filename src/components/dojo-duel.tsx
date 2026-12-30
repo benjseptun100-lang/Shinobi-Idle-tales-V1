@@ -1,0 +1,172 @@
+import { useEffect, useRef, useState } from 'react';
+import { Flame, Hammer, RotateCcw, Shield, Sparkles, Swords, Zap } from 'lucide-react';
+import { Button } from '@/src/components/ui/button';
+import { duelTurn, isRivalGuardingTurn, isRivalStrongTurn, newDuel, RIVAL_STYLES, type DuelMove, type RivalStyle } from '@/src/lib/duel';
+import type { SoundKind } from '@/src/lib/game-sound';
+import { PixelShinobi } from './pixel-shinobi';
+import forest from '@/src/assets/forest-battle-refined.png';
+
+const BEST_STREAK_KEY = 'shinobi-dojo-best-streak-v1';
+
+export function DojoDuel({ name, onSound }: { name: string; onSound: (kind: SoundKind) => void }) {
+  const [state, setState] = useState(newDuel);
+  const [animating, setAnimating] = useState(false);
+  const [wins, setWins] = useState(0);
+  const [bestStreak, setBestStreak] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(BEST_STREAK_KEY) ?? '0');
+      return Number.isFinite(saved) && saved > 0 ? Math.floor(saved) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const animationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (animationTimer.current) clearTimeout(animationTimer.current); }, []);
+
+  function move(action: DuelMove) {
+    if (animating || state.result !== 'playing') return;
+    const next = duelTurn(state, action);
+    if (next === state) return;
+    if (next.result === 'won') {
+      onSound('victory');
+      setWins(value => {
+        const updated = value + 1;
+        setBestStreak(prev => {
+          if (updated > prev) {
+            try { localStorage.setItem(BEST_STREAK_KEY, String(updated)); } catch { /* Optional */ }
+            return updated;
+          }
+          return prev;
+        });
+        return updated;
+      });
+    } else if (next.result === 'lost') {
+      onSound('hurt');
+      setWins(0);
+    } else if (action === 'chakra' || action === 'break') {
+      onSound('skill');
+    } else if (action === 'focus') {
+      onSound('upgrade');
+    } else if (action === 'counter') {
+      onSound('ultimate');
+    } else {
+      onSound('attack');
+    }
+    setState(next);
+    setAnimating(true);
+    if (animationTimer.current) clearTimeout(animationTimer.current);
+    animationTimer.current = setTimeout(() => setAnimating(false), 420);
+  }
+
+  function chooseRival(style: RivalStyle) {
+    if (state.turn === 1 && state.enemyHp === 100 && state.hp === 100) {
+      onSound('ui');
+      setState(newDuel(style));
+    }
+  }
+
+  const strong = !state.rivalStunned && isRivalStrongTurn(state.turn, state.rivalStyle);
+  const guarding = !state.rivalStunned && isRivalGuardingTurn(state.turn, state.rivalStyle);
+
+  return (
+    <section className="dojo-duel" aria-label="Duel au tour par tour">
+      <div className="duel-rival-select" aria-label="Choisir le profil du rival">
+        <strong>Profil du rival</strong>
+        <div>
+          {(Object.keys(RIVAL_STYLES) as RivalStyle[]).map(style => (
+            <Button
+              key={style}
+              size="sm"
+              variant={state.rivalStyle === style ? 'default' : 'outline'}
+              disabled={state.turn !== 1 || state.enemyHp !== 100 || state.hp !== 100}
+              aria-pressed={state.rivalStyle === style}
+              onClick={() => chooseRival(style)}
+            >
+              {RIVAL_STYLES[style].label}
+            </Button>
+          ))}
+        </div>
+        <small>{RIVAL_STYLES[state.rivalStyle].description}</small>
+      </div>
+
+      <div className="duel-arena" data-effect={animating ? state.effect : ''}>
+        <img src={forest} alt="Arène du dojo dans la forêt en pixel art" />
+        <div className="duel-status rival-status">
+          <strong>
+            Rival {RIVAL_STYLES[state.rivalStyle].label} <span>N. 5</span>
+          </strong>
+          <progress value={state.enemyHp} max={100} aria-label="PV du rival" />
+          <small>{state.enemyHp}/100 PV</small>
+          {state.rivalStunned && <em className="duel-tag stunned">ÉTOURDI</em>}
+          {!state.rivalStunned && strong && <em className="duel-tag strong">FRAPPE FORTE</em>}
+          {!state.rivalStunned && guarding && <em className="duel-tag guard">GARDE ACTIVE</em>}
+        </div>
+        <div className="duel-fighter rival-fighter"><PixelShinobi rival /></div>
+        <div className="duel-fighter hero-fighter"><PixelShinobi back /></div>
+        <div className="duel-status hero-status">
+          <strong>{name}<span>N. 5</span></strong>
+          <progress value={state.hp} max={100} aria-label="PV du joueur" />
+          <small>{state.hp}/100 PV · Chakra {state.energy}/5</small>
+          {state.focused && <em className="duel-tag focused">CONCENTRÉ ×1,4</em>}
+        </div>
+      </div>
+
+      <div className="duel-console">
+        <div className="duel-dialogue" aria-live="polite" aria-atomic="true">
+          <small>
+            TOUR {state.turn} · DOJO · SÉRIE {wins} {bestStreak > 0 ? `· RECORD ${bestStreak}` : ''}
+          </small>
+          <p>{state.log}</p>
+          {state.result === 'playing' && (
+            <span>
+              {state.rivalStunned
+                ? '💫 Le rival est étourdi : profitez-en pour frapper fort ou vous concentrer.'
+                : strong
+                  ? '⚡ Frappe puissante annoncée : contre parfait disponible.'
+                  : guarding
+                    ? '🛡️ Garde active : utilisez Brise-garde ou Chakra pour percer sa défense.'
+                    : 'Le rival observe vos mouvements.'}
+            </span>
+          )}
+          {state.combo > 1 && <strong className="duel-combo">COMBO x{state.combo}</strong>}
+        </div>
+
+        {state.result === 'playing' ? (
+          <div className="duel-menu">
+            <Button disabled={animating} onClick={() => move('attack')}>
+              <Swords />Taijutsu
+            </Button>
+            <Button variant="secondary" disabled={animating} onClick={() => move('guard')}>
+              <Shield />Garde
+            </Button>
+            <Button variant="secondary" disabled={animating} onClick={() => move('focus')}>
+              <Sparkles />Concentration
+            </Button>
+            <Button variant="outline" disabled={animating || state.energy < 1} onClick={() => move('break')}>
+              <Hammer />Brise-garde · 1
+            </Button>
+            <Button variant="outline" disabled={animating || state.energy < 2} onClick={() => move('chakra')}>
+              <Flame />Chakra · 2
+            </Button>
+            {strong && (
+              <Button variant="outline" disabled={animating || state.energy < 1} onClick={() => move('counter')}>
+                <Zap />Contre · 1
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="duel-result-actions">
+            <strong>
+              {state.result === 'won'
+                ? `Victoire · Série ${wins}${bestStreak > 0 ? ` (record ${bestStreak})` : ''}`
+                : 'Duel terminé · série réinitialisée'}
+            </strong>
+            <Button onClick={() => { onSound('ui'); setState(newDuel(state.rivalStyle)); }}>
+              <RotateCcw />Nouveau duel
+            </Button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
