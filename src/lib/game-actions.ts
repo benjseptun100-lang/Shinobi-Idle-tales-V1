@@ -9,6 +9,14 @@ import { getMerchantOfferById } from './merchant';
 import { computeSurvivalCashout } from './survival';
 import { SEASON_PASS_TIERS } from './season-pass';
 import { MASTERY_MAX_RANK, getMasteryUpgradeCost } from './elemental-mastery';
+import { DOCTRINE_MAX_RANK, getDoctrineDef, getDoctrineUpgradeCost } from './village-doctrines';
+import { SECRET_ACHIEVEMENTS } from './secret-achievements';
+import { FIVE_SHADOW_BOSSES } from './five-shadows';
+import { ARTIFACT_CODEX } from './artifact-codex';
+import { ELIXIR_DEFS } from './alchemy';
+import { getHerbDef } from './greenhouse';
+import { getSeasonalDecorById } from './seasonal-shop';
+import { findElementalReaction } from './elemental-reactions';
 import { ACHIEVEMENTS, MULTI_SUMMON_COST, MULTI_SUMMON_COUNT, PITY_THRESHOLD, SKILLS, TRAIN_CHAKRA_COST, TRANSCENDENCE_MAX, TRANSCENDENCE_ROMAN, WEEKLY_RAID_MILESTONES, achievementProgress, challengeMet, challengeText, claimLoot, createGameState, effectiveTeamPower, enemyHealth, evolutionPath, getStageEnemyAffinity, getTranscendenceBonuses, guildBossPower, guildLevel, isoWeekKey, resolveAttack, ROGUES, SPIRITS, stageReward, summonFromPool, summonTenFromPool, totalUpgradeCost, transcendenceCost, upgradeNinja, CAMPAIGN, type GameState } from './game';
 import { MAX_ACTIVE_EXPEDITIONS, computeExpeditionBonusPct, getDispatchedNinjaIds, getExpeditionMission } from './expeditions';
 import { TALENT_RESET_GOLD_COST, canUnlockTalent, getNinjaTalentBonuses, getTalentRank, getTalentTreeForNinja } from './talents';
@@ -39,6 +47,20 @@ export const gameActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('survival-claim'), waves: z.number().int().min(1).max(200) }).strict(),
   z.object({ type: z.literal('season-pass-claim'), tier: z.number().int().min(1).max(10) }).strict(),
   z.object({ type: z.literal('mastery-upgrade'), element: z.enum(['Feu', 'Foudre', 'Terre', 'Vent', 'Taijutsu']), currentRank: z.number().int().min(0).max(MASTERY_MAX_RANK - 1) }).strict(),
+  z.object({ type: z.literal('doctrine-upgrade'), doctrineId: z.enum(['assault_training', 'crit_drill', 'merchant_routes', 'chakra_wells', 'iron_formation', 'scroll_archive']), currentRank: z.number().int().min(0).max(DOCTRINE_MAX_RANK - 1) }).strict(),
+  z.object({ type: z.literal('secret-claim'), id: z.string().max(32), gems: z.number().int().min(1).max(200) }).strict(),
+  z.object({ type: z.literal('bench-train-claim'), ninjaId: z.number().int().positive(), levels: z.number().int().min(1).max(20) }).strict(),
+  z.object({ type: z.literal('five-shadows-claim'), bossId: z.enum(['enka', 'raigen', 'ganseki', 'shippu', 'kuroha']), tier: z.union([z.literal(1), z.literal(2), z.literal(3)]) }).strict(),
+  z.object({ type: z.literal('artifact-claim'), id: z.enum(['crimson_bell', 'jade_abacus', 'storm_mirror', 'lotus_incense', 'iron_seal', 'golden_fan', 'shadow_compass', 'celestial_drum']) }).strict(),
+  z.object({ type: z.literal('rhythm-seals-claim'), hits: z.number().int().min(1).max(8) }).strict(),
+  z.object({ type: z.literal('alchemy-brew'), elixirId: z.enum(['fortune', 'thunder', 'spring']), useHerb: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('greenhouse-harvest'), herbId: z.enum(['golden_lotus', 'storm_iris', 'spring_moss']), count: z.number().int().min(1).max(3) }).strict(),
+  z.object({ type: z.literal('seasonal-buy'), decorId: z.enum(['default_leaf', 'sakura_banner', 'autumn_torii', 'moon_lanterns', 'winter_pine']) }).strict(),
+  z.object({ type: z.literal('elemental-reaction'), first: z.enum(['Feu', 'Foudre', 'Terre', 'Vent', 'Taijutsu']), second: z.enum(['Feu', 'Foudre', 'Terre', 'Vent', 'Taijutsu']) }).strict(),
+  empty('boss-counter'),
+  z.object({ type: z.literal('recycle-item'), recipeId: z.enum(['potions-to-medal', 'scrolls-to-gems', 'rare-to-gems', 'medals-to-gems']) }).strict(),
+  empty('golden-bonus'),
+  empty('team-combo'),
   z.object({ type: z.literal('team'), id: z.number().int().positive(), slot: z.number().int().min(0).max(3).optional() }).strict(),
   z.object({ type: z.literal('training'), key: z.enum(['strength', 'agility', 'spirit']) }).strict(),
   z.object({ type: z.literal('building'), key: z.enum(['dojo', 'forge', 'tower', 'grenier', 'bibliotheque', 'sanctuaire']) }).strict(),
@@ -348,6 +370,212 @@ export function executeGameAction(previous: GameState, previousRuntime: ActionRu
         rpg: { ...state.rpg, xp: state.rpg.xp + 30 },
       };
       message = `Maîtrise ${action.element} élevée au rang ${action.currentRank + 1}/${MASTERY_MAX_RANK} !`;
+      break;
+    }
+    case 'doctrine-upgrade': {
+      const def = getDoctrineDef(action.doctrineId);
+      if (!def) { message = 'Doctrine introuvable.'; break; }
+      const cost = getDoctrineUpgradeCost(action.doctrineId, action.currentRank);
+      if (state.gold < cost.gold || state.chakra < cost.chakra) {
+        message = `Il faut ${cost.gold.toLocaleString('fr-FR')} ryō et ${cost.chakra} chakra.`;
+        break;
+      }
+      state = {
+        ...state,
+        gold: state.gold - cost.gold,
+        chakra: state.chakra - cost.chakra,
+        rpg: { ...state.rpg, xp: state.rpg.xp + 25 },
+      };
+      message = `Doctrine « ${def.name} » élevée au rang ${action.currentRank + 1}/${DOCTRINE_MAX_RANK} !`;
+      break;
+    }
+    case 'secret-claim': {
+      const def = SECRET_ACHIEVEMENTS.find((a) => a.id === action.id);
+      if (!def) { message = 'Succès secret introuvable.'; break; }
+      state = { ...state, gems: state.gems + def.gems };
+      message = `Succès secret « ${def.title} » révélé · +${def.gems} gemmes !`;
+      break;
+    }
+    case 'bench-train-claim': {
+      const ninja = state.ninjas.find((n) => n.id === action.ninjaId);
+      if (!ninja) { message = 'Shinobi introuvable.'; break; }
+      const gained = Math.min(20, Math.max(1, action.levels));
+      const nextLevel = ninja.level + gained;
+      const nextPower = ninja.power + gained * 100;
+      state = {
+        ...state,
+        ninjas: state.ninjas.map((n) =>
+          n.id === action.ninjaId ? { ...n, level: nextLevel, power: nextPower } : n
+        ),
+        rpg: { ...state.rpg, xp: state.rpg.xp + gained * 15 },
+      };
+      message = `${ninja.name} progresse au campement · +${gained} niv. (Niv. ${nextLevel}) !`;
+      break;
+    }
+    case 'five-shadows-claim': {
+      const boss = FIVE_SHADOW_BOSSES.find((b) => b.id === action.bossId);
+      const tier = boss?.tiers.find((t) => t.tier === action.tier);
+      if (!boss || !tier) { message = 'Ombre introuvable.'; break; }
+      const nextItems = { ...state.items };
+      if (tier.medals > 0) nextItems.medal = (nextItems.medal ?? 0) + tier.medals;
+      state = {
+        ...state,
+        gold: state.gold + tier.gold,
+        gems: state.gems + tier.gems,
+        chakra: state.chakra + tier.chakra,
+        items: nextItems,
+        rpg: { ...state.rpg, xp: state.rpg.xp + 60 * tier.tier },
+      };
+      message = `${boss.kanji} ${boss.name} (${tier.label}) vaincu · +${tier.gems} gemmes, +${tier.gold.toLocaleString('fr-FR')} ryō !`;
+      break;
+    }
+    case 'artifact-claim': {
+      const art = ARTIFACT_CODEX.find((a) => a.id === action.id);
+      if (!art) { message = 'Artefact introuvable.'; break; }
+      state = { ...state, gems: state.gems + art.gemsReward };
+      message = `Artefact « ${art.name} » activé · ${art.effectLabel} (+${art.gemsReward} gemmes) !`;
+      break;
+    }
+    case 'rhythm-seals-claim': {
+      const safeHits = Math.max(1, Math.min(8, action.hits));
+      const chakraGain = safeHits * 22;
+      const goldGain = safeHits * 110;
+      state = {
+        ...state,
+        chakra: state.chakra + chakraGain,
+        gold: state.gold + goldGain,
+        rpg: {
+          ...state.rpg,
+          xp: state.rpg.xp + safeHits * 8,
+          gamesWon: state.rpg.gamesWon + (safeHits >= 4 ? 1 : 0),
+        },
+        minigames: {
+          ...state.minigames,
+          scrollScore: state.minigames.scrollScore + (safeHits >= 4 ? 1 : 0),
+        },
+      };
+      message = `Sceaux en cadence (${safeHits}/8) · +${chakraGain} chakra et +${goldGain} ryō !`;
+      break;
+    }
+    case 'alchemy-brew': {
+      const def = ELIXIR_DEFS.find((e) => e.id === action.elixirId);
+      if (!def) { message = 'Élixir introuvable.'; break; }
+      const goldCost = action.useHerb ? Math.round(def.goldCost * 0.5) : def.goldCost;
+      const chakraCost = action.useHerb ? Math.round(def.chakraCost * 0.5) : def.chakraCost;
+      if (state.gold < goldCost || state.chakra < chakraCost) {
+        message = `Requis : ${goldCost.toLocaleString('fr-FR')} ryō et ${chakraCost} chakra.`;
+        break;
+      }
+      state = {
+        ...state,
+        gold: state.gold - goldCost,
+        chakra: state.chakra - chakraCost,
+        rpg: { ...state.rpg, xp: state.rpg.xp + 20 },
+      };
+      message = `${def.kanji} ${def.name} activé${action.useHerb ? ' (−50 % grâce à la serre)' : ''} · ${def.shortEffect} !`;
+      break;
+    }
+    case 'greenhouse-harvest': {
+      const herb = getHerbDef(action.herbId);
+      const qty = Math.max(1, Math.min(3, action.count));
+      const chakraGain = (herb?.chakraReward ?? 20) * qty;
+      const xpGain = (herb?.xpReward ?? 20) * qty;
+      state = {
+        ...state,
+        chakra: state.chakra + chakraGain,
+        rpg: { ...state.rpg, xp: state.rpg.xp + xpGain },
+      };
+      message = qty > 1
+        ? `Serre récoltée (${qty} plantes) · +${chakraGain} chakra et +${xpGain} XP !`
+        : `${herb?.kanji ?? '蓮'} ${herb?.name ?? 'Plante'} récolté · +${chakraGain} chakra et −50 % sur ${herb?.elixirLabel ?? 'l’élixir'} !`;
+      break;
+    }
+    case 'seasonal-buy': {
+      const decor = getSeasonalDecorById(action.decorId);
+      if (decor.price > 0) {
+        if (decor.currency === 'gold' && state.gold < decor.price) {
+          message = `Requis : ${decor.price.toLocaleString('fr-FR')} ryō.`;
+          break;
+        }
+        if (decor.currency === 'gems' && state.gems < decor.price) {
+          message = `Requis : ${decor.price.toLocaleString('fr-FR')} gemmes.`;
+          break;
+        }
+      }
+      state = {
+        ...state,
+        gold: state.gold - (decor.currency === 'gold' ? decor.price : 0),
+        gems: state.gems - (decor.currency === 'gems' ? decor.price : 0),
+        rpg: { ...state.rpg, xp: state.rpg.xp + 25 },
+      };
+      message = `${decor.kanji} ${decor.name} débloqué et équipé !`;
+      break;
+    }
+    case 'elemental-reaction': {
+      const rx = findElementalReaction(action.first, action.second);
+      if (!rx) break;
+      state = resolveAttack(state, false, marketPower, rx.mult);
+      state = {
+        ...state,
+        chakra: state.chakra + rx.bonusChakra,
+        rpg: { ...state.rpg, xp: state.rpg.xp + 25 },
+      };
+      message = `Réaction ${rx.kanji} ${rx.name} · ${rx.shortEffect} !`;
+      break;
+    }
+    case 'boss-counter': {
+      state = resolveAttack(state, false, marketPower, 2.6);
+      state = {
+        ...state,
+        chakra: state.chakra + 25,
+        rpg: { ...state.rpg, xp: state.rpg.xp + 30 },
+      };
+      message = 'Esquive parfaite · Contre-attaque ×2,6 et +25 chakra !';
+      break;
+    }
+    case 'recycle-item': {
+      const table = {
+        'potions-to-medal': { item: 'potion' as const, qty: 3, gems: 0, medals: 1, label: '+1 médaille d’éveil' },
+        'scrolls-to-gems': { item: 'scroll' as const, qty: 3, gems: 25, medals: 0, label: '+25 gemmes' },
+        'rare-to-gems': { item: 'rareScroll' as const, qty: 1, gems: 60, medals: 2, label: '+60 gemmes et +2 médailles' },
+        'medals-to-gems': { item: 'medal' as const, qty: 5, gems: 40, medals: 0, label: '+40 gemmes' },
+      } as const;
+      const r = table[action.recipeId];
+      const owned = state.items?.[r.item] ?? 0;
+      if (owned < r.qty) {
+        message = `Stock insuffisant (${owned}/${r.qty}).`;
+        break;
+      }
+      const nextItems = { ...state.items, [r.item]: owned - r.qty };
+      if (r.medals > 0) nextItems.medal = (nextItems.medal ?? 0) + r.medals;
+      state = {
+        ...state,
+        gems: state.gems + r.gems,
+        items: nextItems,
+      };
+      message = `Recyclage réussi · ${r.label} !`;
+      break;
+    }
+    case 'golden-bonus': {
+      const bonusGold = stageReward(state.stage) * 5;
+      state = {
+        ...state,
+        gold: state.gold + bonusGold,
+        gems: state.gems + 15,
+        rpg: { ...state.rpg, xp: state.rpg.xp + 50 },
+      };
+      message = `Shinobi Doré vaincu · +${bonusGold.toLocaleString('fr-FR')} ryō et +15 gemmes !`;
+      break;
+    }
+    case 'team-combo': {
+      const bonusGold = stageReward(state.stage) * 2;
+      state = resolveAttack(state, true, marketPower, 3.8);
+      state = {
+        ...state,
+        gold: state.gold + bonusGold,
+        rpg: { ...state.rpg, xp: state.rpg.xp + 45 },
+      };
+      message = `Frappe Ultime d’Équipe · assaut combiné (+${bonusGold.toLocaleString('fr-FR')} ryō bonus) !`;
       break;
     }
     case 'unlock-talent': {

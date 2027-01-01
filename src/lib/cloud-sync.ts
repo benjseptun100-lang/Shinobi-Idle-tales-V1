@@ -79,6 +79,39 @@ export async function loadCloudSave(uid: string): Promise<GameSave | null> {
 const lastProfileSigByUid = new Map<string, string>();
 const lastPrivateSigByUid = new Map<string, string>();
 
+export function clearCloudSyncCache(uid?: string): void {
+  if (uid) {
+    lastProfileSigByUid.delete(uid);
+    lastPrivateSigByUid.delete(uid);
+  } else {
+    lastProfileSigByUid.clear();
+    lastPrivateSigByUid.clear();
+  }
+}
+
+function normalizeEmblem(val: unknown): 'leaf' | 'flame' | 'moon' {
+  return val === 'flame' || val === 'moon' || val === 'leaf' ? val : 'leaf';
+}
+
+function normalizeAccent(val: unknown): 'gold' | 'cyan' | 'green' {
+  return val === 'cyan' || val === 'green' || val === 'gold' ? val : 'gold';
+}
+
+function normalizeStateForCloud(state: GameState): GameState {
+  const cleaned = stripUndefined(state) as GameState;
+  const ninjas = cleaned.ninjas.slice(0, 200);
+  return {
+    ...cleaned,
+    ninjas,
+    gold: Math.max(0, Math.floor(Number.isFinite(cleaned.gold) ? cleaned.gold : 0)),
+    gems: Math.max(0, Math.floor(Number.isFinite(cleaned.gems) ? cleaned.gems : 0)),
+    chakra: Math.max(0, Math.floor(Number.isFinite(cleaned.chakra) ? cleaned.chakra : 0)),
+    stage: Math.max(1, Math.floor(Number.isFinite(cleaned.stage) ? cleaned.stage : 1)),
+    health: Math.max(1, Number.isFinite(cleaned.health) ? cleaned.health : 1),
+    wins: Math.max(0, Math.floor(Number.isFinite(cleaned.wins) ? cleaned.wins : 0)),
+  };
+}
+
 export async function syncUserDocuments(
   user: User,
   save: GameSave,
@@ -96,8 +129,8 @@ export async function syncUserDocuments(
     uid,
     codename: sanitizeCodename(save.state.profile.codename),
     title: sanitizeTitle(save.state.profile.title),
-    emblem: save.state.profile.emblem,
-    accent: save.state.profile.accent,
+    emblem: normalizeEmblem(save.state.profile.emblem),
+    accent: normalizeAccent(save.state.profile.accent),
     guildId: guildId.slice(0, 128),
   };
 
@@ -149,7 +182,7 @@ export async function syncUserDocuments(
     }
   }
 
-  const cleanState = stripUndefined(save.state) as GameState;
+  const cleanState = normalizeStateForCloud(save.state);
   const safeSavedAt = Math.max(0, Math.floor(save.savedAt));
   try {
     await setDoc(doc(db, 'users', uid, 'saves', 'main'), {

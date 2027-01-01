@@ -17,7 +17,7 @@
    - Ajouter les nouveaux styles dans `src/index.css` ou avec les classes Tailwind v4 existantes (pas de fichiers CSS séparés par composant).
 4. **Architecture & état** :
    - `src/App.tsx` — shell principal, navigation, boucle de combat et câblage des panneaux.
-   - `src/components/` — panneaux modulaires (intro cinématique `CinematicIntro.tsx`, forge, survie, raid, passe de saison, maîtrise élémentaire, invocations, hub, etc.).
+   - `src/components/` — panneaux modulaires (intro cinématique `CinematicIntro.tsx` avec fondus d’ouverture/fermeture synchronisés à l’audio, sanctuaires `summon-shrines.tsx` + particules `shrine-chakra-canvas.tsx`, forge, survie, raid, passe de saison, maîtrise élémentaire, hub, etc.).
    - `src/lib/game-actions.ts` — actions et réducteurs typés avec validation `zod` (toute dépense ou gain de ressource doit passer par `act(...)`).
    - `src/lib/` — logique métier et persistance `localStorage` par fonctionnalité (ex. `elemental-mastery.ts`, `summon-history.ts`, `formations.ts`, `bonds.ts`, `season-pass.ts`, `intro-audio.ts`).
    - `src/assets/` et `public/assets/` — ne pas supprimer le plugin `copy-unbundled-src-assets` dans `vite.config.ts`.

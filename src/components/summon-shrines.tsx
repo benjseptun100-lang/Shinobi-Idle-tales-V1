@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Gem, History, Sparkles } from 'lucide-react';
 import shrineCrimsonGate from '@/src/assets/images/shrine_crimson_gate_1798252152446.jpg';
 import shrineJadeTemple from '@/src/assets/images/shrine_jade_temple_1798252153116.jpg';
@@ -7,6 +7,7 @@ import { Button } from '@/src/components/ui/button';
 import { MULTI_SUMMON_COST, MULTI_SUMMON_COUNT, PITY_THRESHOLD, ninjaCatalog, summonPools, type SummonPoolId } from '@/src/lib/game';
 import { formatRelativeSummonTime, type SummonHistoryEntry } from '@/src/lib/summon-history';
 import { ninjaPortraits } from './ninja-portrait';
+import { ShrineChakraCanvas, type ShrineChakraCanvasHandle } from './shrine-chakra-canvas';
 
 const SHRINE_BACKDROPS: Record<SummonPoolId, string> = {
   leaf: shrineCrimsonGate,
@@ -34,84 +35,123 @@ export function SummonShrines({
   onSummonTen: (pool: SummonPoolId) => void;
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [hoveredPool, setHoveredPool] = useState<SummonPoolId | null>(null);
+  const [burstFlash, setBurstFlash] = useState<{ pool: SummonPoolId; key: number } | null>(null);
+  const fxRefs = useRef<Partial<Record<SummonPoolId, ShrineChakraCanvasHandle | null>>>({});
   const pityPct = Math.min(100, (pity / PITY_THRESHOLD) * 100);
+  const pityHigh = pityPct >= 75;
+
+  const triggerPull = (pool: SummonPoolId, multi: boolean) => {
+    fxRefs.current[pool]?.burst(multi ? 1.85 : 1.05);
+    setBurstFlash({ pool, key: Date.now() });
+    if (multi) onSummonTen(pool);
+    else onSummon(pool);
+  };
+
   return (
     <>
       <div className="summon-shrines stagger-grid">
-        {summonPools.map((pool) => (
-          <section className={`summon-shrine shrine-${pool.id}`} key={pool.id}>
-            <img
-              className="shrine-backdrop"
-              src={SHRINE_BACKDROPS[pool.id]}
-              alt=""
-              aria-hidden="true"
-              loading="lazy"
-              decoding="async"
-            />
-            <div className="shrine-light-veil" aria-hidden="true" />
-            <img
-              className="shrine-art"
-              src={ninjaPortraits[pool.featured]}
-              alt={ninjaCatalog.find((n) => n.portrait === pool.featured)?.name}
-              loading="lazy"
-              decoding="async"
-            />
-            <em className="shrine-seal-kanji" aria-hidden="true">
-              {SHRINE_KANJI[pool.id]}
-            </em>
-            <div className="shrine-content">
-              <span className="eyebrow">
-                Parchemin sacré · {pool.portraits.length} shinobis
-              </span>
-              <h2>{pool.name}</h2>
-              <p>{pool.subtitle}</p>
-              <div className="summon-candidates">
-                {pool.portraits.map((id) => (
-                  <img
-                    key={id}
-                    src={ninjaPortraits[id]}
-                    alt={ninjaCatalog.find((n) => n.portrait === id)?.name}
-                    title={ninjaCatalog.find((n) => n.portrait === id)?.name}
-                    loading="lazy"
-                    decoding="async"
-                  />
-                ))}
-              </div>
-              <div className="shrine-cta-row">
-                <Button
-                  className="shrine-cta"
-                  variant="secondary"
-                  disabled={gems < 150}
-                  onClick={() => onSummon(pool.id)}
-                >
-                  <Sparkles />
-                  ×1 · 150 <Gem />
-                </Button>
-                <Button
-                  className="shrine-cta is-multi"
-                  disabled={gems < MULTI_SUMMON_COST}
-                  onClick={() => onSummonTen(pool.id)}
-                >
-                  <Sparkles />
-                  ×{MULTI_SUMMON_COUNT} · {MULTI_SUMMON_COST.toLocaleString('fr-FR')} <Gem />
-                  <em className="shrine-discount-tag">-10 %</em>
-                </Button>
-              </div>
-              <div className="shrine-pity">
-                <div className="shrine-pity-track">
-                  <i style={{ width: `${pityPct}%` }} />
+        {summonPools.map((pool) => {
+          const isHovered = hoveredPool === pool.id;
+          const showBurst = burstFlash?.pool === pool.id;
+          return (
+            <section
+              className={`summon-shrine shrine-${pool.id} ${isHovered ? 'is-energized' : ''} ${pityHigh ? 'is-pity-high' : ''}`}
+              key={pool.id}
+              onMouseEnter={() => setHoveredPool(pool.id)}
+              onMouseLeave={() => setHoveredPool((cur) => (cur === pool.id ? null : cur))}
+              onFocus={() => setHoveredPool(pool.id)}
+              onBlur={() => setHoveredPool((cur) => (cur === pool.id ? null : cur))}
+            >
+              <img
+                className="shrine-backdrop"
+                src={SHRINE_BACKDROPS[pool.id]}
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                decoding="async"
+              />
+              <div className="shrine-light-veil" aria-hidden="true" />
+              <div className="shrine-energy-sweep" aria-hidden="true" />
+              <ShrineChakraCanvas
+                ref={(handle) => {
+                  fxRefs.current[pool.id] = handle;
+                }}
+                pool={pool.id}
+                hovered={isHovered}
+              />
+              {showBurst && (
+                <div
+                  key={`shrine-burst-${burstFlash.key}`}
+                  className="shrine-burst-flash"
+                  aria-hidden="true"
+                />
+              )}
+              <img
+                className="shrine-art"
+                src={ninjaPortraits[pool.featured]}
+                alt={ninjaCatalog.find((n) => n.portrait === pool.featured)?.name}
+                loading="lazy"
+                decoding="async"
+              />
+              <span className="shrine-seal-ring" aria-hidden="true" />
+              <em className="shrine-seal-kanji" aria-hidden="true">
+                {SHRINE_KANJI[pool.id]}
+              </em>
+              <div className="shrine-content">
+                <span className="eyebrow">
+                  Parchemin sacré · {pool.portraits.length} shinobis
+                </span>
+                <h2>{pool.name}</h2>
+                <p>{pool.subtitle}</p>
+                <div className="summon-candidates">
+                  {pool.portraits.map((id) => (
+                    <img
+                      key={id}
+                      src={ninjaPortraits[id]}
+                      alt={ninjaCatalog.find((n) => n.portrait === id)?.name}
+                      title={ninjaCatalog.find((n) => n.portrait === id)?.name}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  ))}
                 </div>
-                <small>
-                  Pitié {pity}/{PITY_THRESHOLD} ·{' '}
-                  {(100 / pool.portraits.length).toLocaleString('fr-FR', {
-                    maximumFractionDigits: 1,
-                  })}{' '}
-                  % par ninja
-                </small>
+                <div className="shrine-cta-row">
+                  <Button
+                    className="shrine-cta"
+                    variant="secondary"
+                    disabled={gems < 150}
+                    onClick={() => triggerPull(pool.id, false)}
+                  >
+                    <Sparkles />
+                    ×1 · 150 <Gem />
+                  </Button>
+                  <Button
+                    className="shrine-cta is-multi"
+                    disabled={gems < MULTI_SUMMON_COST}
+                    onClick={() => triggerPull(pool.id, true)}
+                  >
+                    <Sparkles />
+                    ×{MULTI_SUMMON_COUNT} · {MULTI_SUMMON_COST.toLocaleString('fr-FR')} <Gem />
+                    <em className="shrine-discount-tag">-10 %</em>
+                  </Button>
+                </div>
+                <div className="shrine-pity">
+                  <div className="shrine-pity-track">
+                    <i style={{ width: `${pityPct}%` }} />
+                  </div>
+                  <small>
+                    Pitié {pity}/{PITY_THRESHOLD} ·{' '}
+                    {(100 / pool.portraits.length).toLocaleString('fr-FR', {
+                      maximumFractionDigits: 1,
+                    })}{' '}
+                    % par ninja
+                  </small>
+                </div>
               </div>
-            </div>
-          </section>
-        ))}
+            </section>
+          );
+        })}
       </div>
 
       {/* Compact Recent Summon History */}

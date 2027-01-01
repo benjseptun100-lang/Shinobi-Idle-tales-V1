@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { HonorTitlesPanel } from "@/src/components/honor-titles-panel";
+import type { HonorTitleCtx } from "@/src/lib/honor-titles";
 import {
   Check,
   Cloud,
+  Contrast,
   Download,
   Flame,
   Gamepad2,
@@ -19,6 +22,7 @@ import {
   Target,
   Trash2,
   Trophy,
+  Type,
   Upload,
   Users,
   Volume2,
@@ -130,9 +134,17 @@ export function NinjaHub({
   onChangeSeasonAtmosphere,
   soundEnabled = true,
   onToggleSound,
+  largeText = false,
+  onToggleLargeText,
+  highContrast = false,
+  onToggleHighContrast,
   onReplayIntro,
   cosmetics,
   onChangeCosmetics,
+  honorTitleLabel,
+  honorTitleId,
+  onEquipHonorTitle,
+  honorTitleCtx,
 }: GamePanelProps & {
   userId?: string | null;
   onImportSave?: (save: GameSave) => void;
@@ -150,9 +162,17 @@ export function NinjaHub({
   onChangeSeasonAtmosphere?: (next: SeasonAtmosphereId) => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
+  largeText?: boolean;
+  onToggleLargeText?: () => void;
+  highContrast?: boolean;
+  onToggleHighContrast?: () => void;
   onReplayIntro?: () => void;
   cosmetics?: ClanCosmetics;
   onChangeCosmetics?: (next: ClanCosmetics) => void;
+  honorTitleLabel?: string;
+  honorTitleId?: string;
+  onEquipHonorTitle?: (id: string) => void;
+  honorTitleCtx?: HonorTitleCtx;
 }) {
   const { user, providerLabels } = useAuth();
   const [codenameDraft, setCodenameDraft] = useState<string | null>(null);
@@ -520,7 +540,7 @@ export function NinjaHub({
             <div>
               <span className="eyebrow">Carte de shinobi</span>
               <h2>{state.profile.codename}</h2>
-              <p>{state.profile.title}</p>
+              <p>{honorTitleLabel || state.profile.title}</p>
             </div>
             <strong>{state.wins} victoires</strong>
           </div>
@@ -587,6 +607,16 @@ export function NinjaHub({
               ))}
             </div>
           </div>
+
+          {honorTitleCtx && honorTitleId && onEquipHonorTitle && (
+            <HonorTitlesPanel
+              ctx={honorTitleCtx}
+              equippedId={honorTitleId}
+              onEquip={onEquipHonorTitle}
+              onSound={(kind) => onSound?.(kind)}
+              compact
+            />
+          )}
 
           <div className="customizer">
             <span>Trophées de progression</span>
@@ -732,6 +762,28 @@ export function NinjaHub({
                     )}
                     Audio : {soundEnabled ? "Actif" : "Muet"}
                   </Button>
+                  {onToggleLargeText && (
+                    <Button
+                      size="sm"
+                      variant={largeText ? "secondary" : "outline"}
+                      aria-pressed={largeText}
+                      onClick={() => onToggleLargeText()}
+                    >
+                      <Type className="w-3.5 h-3.5" />
+                      Texte : {largeText ? "Agrandi" : "Standard"}
+                    </Button>
+                  )}
+                  {onToggleHighContrast && (
+                    <Button
+                      size="sm"
+                      variant={highContrast ? "secondary" : "outline"}
+                      aria-pressed={highContrast}
+                      onClick={() => onToggleHighContrast()}
+                    >
+                      <Contrast className="w-3.5 h-3.5" />
+                      Contraste : {highContrast ? "Renforcé" : "Standard"}
+                    </Button>
+                  )}
                   {onReplayIntro && (
                     <Button size="sm" variant="outline" onClick={onReplayIntro}>
                       <Play className="w-3.5 h-3.5" />

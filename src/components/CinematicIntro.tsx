@@ -111,19 +111,20 @@ export function CinematicIntro({
   const [runKey, setRunKey] = useState(1);
   const [selectedWay, setSelectedWay] = useState<IntroAccentTint>("crimson");
   const [trackId, setTrackId] = useState<IntroTrackId>(() => loadIntroTrackId());
+  const [entered, setEntered] = useState(false);
 
   const elapsedRef = useRef(0);
   const lastFrameRef = useRef<number | null>(null);
   const completedRef = useRef(false);
   const skipTimerRef = useRef<number | null>(null);
-  const scoreHandleRef = useRef<{ stop: () => void } | null>(null);
+  const scoreHandleRef = useRef<{ stop: (fadeMs?: number) => void } | null>(null);
   const phaseRef = useRef<IntroPhase>("seal");
   const soundEnabledRef = useRef(soundEnabled);
   const trackIdRef = useRef<IntroTrackId>(trackId);
   trackIdRef.current = trackId;
 
-  const stopScore = useCallback(() => {
-    scoreHandleRef.current?.stop();
+  const stopScore = useCallback((fadeMs = 0) => {
+    scoreHandleRef.current?.stop(fadeMs);
     scoreHandleRef.current = null;
   }, []);
 
@@ -155,13 +156,18 @@ export function CinematicIntro({
 
   const handleEnterGame = useCallback(() => {
     if (completedRef.current || skipTimerRef.current !== null) return;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const exitMs = prefersReduced ? 140 : 720;
     phaseRef.current = "exiting";
     setPhase("exiting");
+    stopScore(prefersReduced ? 0 : 520);
     skipTimerRef.current = window.setTimeout(() => {
       skipTimerRef.current = null;
       finishOnce();
-    }, 420);
-  }, [finishOnce]);
+    }, exitMs);
+  }, [finishOnce, stopScore]);
 
   const handleJumpPhase = useCallback((target: "seal" | "triad" | "title") => {
     if (skipTimerRef.current !== null) {
@@ -204,20 +210,41 @@ export function CinematicIntro({
       setPhase("title");
       setPaused(true);
       setProgress(100);
-    } else {
-      elapsedRef.current = 0;
-      lastFrameRef.current = null;
-      phaseRef.current = "seal";
-      setPhase("seal");
-      setPaused(false);
-      setProgress(0);
-      if (soundEnabledRef.current) {
-        triggerScore(trackIdRef.current);
-      }
+      setEntered(true);
+      setRunKey((k) => k + 1);
+      return () => {
+        stopScore();
+        if (skipTimerRef.current !== null) {
+          window.clearTimeout(skipTimerRef.current);
+          skipTimerRef.current = null;
+        }
+      };
     }
+
+    elapsedRef.current = 0;
+    lastFrameRef.current = null;
+    phaseRef.current = "seal";
+    setPhase("seal");
+    setPaused(false);
+    setProgress(0);
+    setEntered(false);
     setRunKey((k) => k + 1);
 
+    if (soundEnabledRef.current) {
+      triggerScore(trackIdRef.current);
+    }
+
+    let rafOuter = 0;
+    let rafInner = 0;
+    rafOuter = window.requestAnimationFrame(() => {
+      rafInner = window.requestAnimationFrame(() => {
+        setEntered(true);
+      });
+    });
+
     return () => {
+      window.cancelAnimationFrame(rafOuter);
+      window.cancelAnimationFrame(rafInner);
       stopScore();
       if (skipTimerRef.current !== null) {
         window.clearTimeout(skipTimerRef.current);
@@ -290,15 +317,31 @@ export function CinematicIntro({
   const showTitle = phase === "title" || phase === "exiting";
   const activeWay = WAYS.find((w) => w.id === selectedWay) ?? WAYS[2];
 
+  const isExiting = phase === "exiting";
+  const showVeil = !entered || isExiting;
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Introduction cinématique de Shinobi Idle Chronicles"
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#080B12] transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-        phase === "exiting" ? "pointer-events-none scale-[1.03] opacity-0" : "scale-100 opacity-100"
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#080B12] transition-[opacity,transform] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isExiting
+          ? "pointer-events-none scale-[1.025] opacity-0"
+          : entered
+            ? "scale-100 opacity-100"
+            : "scale-[1.015] opacity-0"
       }`}
     >
+      {/* Cinematic Opening / Closing Fade Curtain */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-0 z-30 bg-[#05070D] transition-opacity ${
+          isExiting
+            ? "duration-700 ease-[cubic-bezier(0.4,0,0.2,1)]"
+            : "duration-[950ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+        } ${showVeil ? "opacity-100" : "opacity-0"}`}
+      />
       {/* ACT I Backdrop: Moonlit Torii Sanctuary */}
       <div
         aria-hidden="true"
@@ -478,10 +521,7 @@ export function CinematicIntro({
           {!showTitle && (
             <button
               type="button"
-              onClick={() => {
-                stopScore();
-                handleEnterGame();
-              }}
+              onClick={handleEnterGame}
               className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-[#080B12]/72 px-4 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:border-amber-300/65 hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>Passer</span>

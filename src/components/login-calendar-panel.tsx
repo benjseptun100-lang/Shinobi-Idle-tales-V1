@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
-import { CalendarDays, Check, Crown, Gift, Sparkles } from 'lucide-react';
+import { CalendarDays, Check, Crown, Flame, Gift, Sparkles } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import type { ActionResult, GameAction } from '@/src/lib/game-actions';
 import {
   LOGIN_CALENDAR_REWARDS,
   getLoginCalendarStatus,
+  getStreakBonusLabel,
   summarizeRewardShort,
   type LoginCalendarState,
 } from '@/src/lib/login-calendar';
@@ -78,12 +79,19 @@ export function LoginCalendarPanel({
           <h2>
             <CalendarDays size={17} />
             Calendrier 7 jours
+            <span className="login-streak-badge" title="Série active de connexion">
+              <Flame size={12} />
+              {status.effectiveClaimed}/7 · {getStreakBonusLabel(status.nextDay)}
+            </span>
           </h2>
           <p>
             {status.canClaim
-              ? `Jour ${status.nextDay} disponible — ouvrez votre récompense quotidienne.`
-              : `Cadeau du jour ${status.effectiveClaimed} récupéré · Revenez demain.`}
+              ? `Jour ${status.nextDay} disponible — ouvrez votre récompense quotidienne (${status.daysToGrandChest > 1 ? `Coffre du Kage dans ${status.daysToGrandChest} j` : status.nextDay === 7 ? 'Coffre du Kage prêt !' : 'plus qu’un jour avant le Coffre !'}).`
+              : `Cadeau du jour ${status.effectiveClaimed} récupéré · Revenez demain pour poursuivre la série.`}
           </p>
+          <div className="login-streak-rail" aria-hidden="true">
+            <i style={{ width: `${Math.round((status.effectiveClaimed / 7) * 100)}%` }} />
+          </div>
         </div>
         <Button
           size="sm"

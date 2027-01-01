@@ -32,11 +32,28 @@ function readGuildId(): string {
   }
 }
 
+function describeCloudError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+  if (lower.includes("quota exceeded")) {
+    return "Quota cloud quotidien atteint (réinitialisation demain). Sauvegarde locale active.";
+  }
+  if (lower.includes("permission") || lower.includes("missing or insufficient")) {
+    return "Accès cloud refusé. Vérifiez que votre e-mail est validé et reconnectez-vous.";
+  }
+  if (lower.includes("offline") || lower.includes("unavailable") || lower.includes("network")) {
+    return "Hors-ligne · sauvegarde locale active.";
+  }
+  return "Cloud indisponible · sauvegarde locale active.";
+}
+
 export function useGameProgress() {
   const { user, authReady } = useAuth();
   const [state, setState] = useState<GameState>(createGameState);
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState("Chargement de la sauvegarde…");
+  const [lastSyncError, setLastSyncError] = useState("");
+  const [isSyncing, setIsSyncing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [clock, setClock] = useState(() => createActionRuntime(0));
 
@@ -46,6 +63,7 @@ export function useGameProgress() {
   const cloudDirtyRef = useRef(false);
   const cloudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cloudSyncingRef = useRef(false);
+  const activeSyncPromiseRef = useRef<Promise<boolean> | null>(null);
   const loadedUidRef = useRef<string | null>(null);
   const activeUidRef = useRef<string | null>(null);
 
@@ -54,28 +72,47 @@ export function useGameProgress() {
   const pushToCloud = useCallback(
     async (force = false): Promise<boolean> => {
       if (!user || !user.emailVerified) return false;
-      if (cloudSyncingRef.current) return false;
-      if (!force && !cloudDirtyRef.current) return false;
-
-      cloudSyncingRef.current = true;
-      cloudDirtyRef.current = false;
-      setStatus("Synchronisation cloud…");
-      try {
-        const snapshot: GameSave = {
-          version: 1,
-          savedAt: result.current.serverNow || Date.now(),
-          state: result.current.state,
-        };
-        await syncUserDocuments(user, snapshot, readGuildId());
-        setStatus(`Cloud synchronisé · ${new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`);
-        return true;
-      } catch {
-        cloudDirtyRef.current = true;
-        setStatus("Cloud indisponible · sauvegarde locale active");
-        return false;
-      } finally {
-        cloudSyncingRef.current = false;
+      if (activeSyncPromiseRef.current) {
+        const prevOk = await activeSyncPromiseRef.current;
+        if (!force) return prevOk;
       }
+      if (!force && !cloudDirtyRef.current) return true;
+
+      const run = (async (): Promise<boolean> => {
+        cloudSyncingRef.current = true;
+        setIsSyncing(true);
+        cloudDirtyRef.current = false;
+        setStatus("Synchronisation cloud…");
+        setLastSyncError("");
+        try {
+          const snapshot: GameSave = {
+            version: 1,
+            savedAt: result.current.serverNow || Date.now(),
+            state: result.current.state,
+          };
+          await syncUserDocuments(user, snapshot, readGuildId());
+          setStatus(
+            `Cloud synchronisé · ${new Date().toLocaleTimeString("fr-FR", {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}`
+          );
+          return true;
+        } catch (err) {
+          cloudDirtyRef.current = true;
+          const msg = describeCloudError(err);
+          setLastSyncError(msg);
+          setStatus(msg);
+          return false;
+        } finally {
+          cloudSyncingRef.current = false;
+          setIsSyncing(false);
+          activeSyncPromiseRef.current = null;
+        }
+      })();
+
+      activeSyncPromiseRef.current = run;
+      return run;
     },
     [user]
   );
@@ -172,11 +209,32 @@ export function useGameProgress() {
   useEffect(() => {
     if (!authReady) return;
     if (!user) {
-      loadedUidRef.current = null;
+      if (cloudTimerRef.current) {
+        clearTimeout(cloudTimerRef.current);
+        cloudTimerRef.current = null;
+      }
+      cloudDirtyRef.current = false;
+      setLastSyncError("");
+      if (loadedUidRef.current !== null) {
+        loadedUidRef.current = null;
+        const guest = readLocal(null);
+        const now = Date.now();
+        const nextState = guest ? restoreIdle(guest.state, guest.savedAt, now) : createGameState();
+        const nextRuntime = createActionRuntime(now);
+        result.current = {
+          state: nextState,
+          runtime: nextRuntime,
+          message: "",
+          serverNow: now,
+        };
+        setState(nextState);
+        setClock(nextRuntime);
+      }
       setStatus("Sauvegarde locale active");
       return;
     }
     if (!user.emailVerified) {
+      setLastSyncError("");
       setStatus("Vérifiez votre e-mail pour activer le cloud");
       return;
     }
@@ -186,13 +244,18 @@ export function useGameProgress() {
     let cancelled = false;
     (async () => {
       setStatus("Chargement de la sauvegarde cloud…");
+      setLastSyncError("");
       const now = Date.now();
       const localSave = readLocal(user.uid) ?? readLocal(null);
       let cloudSave: GameSave | null = null;
       try {
         cloudSave = await loadCloudSave(user.uid);
-      } catch {
-        if (!cancelled) setStatus("Cloud indisponible · sauvegarde locale active");
+      } catch (err) {
+        if (!cancelled) {
+          const msg = describeCloudError(err);
+          setLastSyncError(msg);
+          setStatus(msg);
+        }
         return;
       }
       if (cancelled) return;
@@ -237,6 +300,10 @@ export function useGameProgress() {
   }, [perform]);
 
   const syncCloudNow = useCallback(async () => {
+    if (cloudTimerRef.current) {
+      clearTimeout(cloudTimerRef.current);
+      cloudTimerRef.current = null;
+    }
     await perform({ type: "sync" });
     return await pushToCloud(true);
   }, [perform, pushToCloud]);
@@ -255,12 +322,19 @@ export function useGameProgress() {
         }
       }
     };
+    const onOnline = () => {
+      if (cloudDirtyRef.current) {
+        void pushToCloud(false);
+      }
+    };
     document.addEventListener("visibilitychange", flush);
     window.addEventListener("pagehide", flush);
+    window.addEventListener("online", onOnline);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", flush);
       window.removeEventListener("pagehide", flush);
+      window.removeEventListener("online", onOnline);
     };
   }, [pushToCloud, sync]);
 
@@ -301,6 +375,8 @@ export function useGameProgress() {
     busy,
     userId: user?.uid ?? null,
     status,
+    lastSyncError,
+    isSyncing,
     sync,
     syncCloudNow,
     importSave,
