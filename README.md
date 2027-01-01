@@ -4,12 +4,12 @@ RPG idle tactique shinobi développé avec **React 19**, **Vite**, **Tailwind CS
 
 ## Fonctionnalités principales
 
-- **Aventure & combats tactiques** : 30 étapes, faiblesses élémentaires, auto-jutsu intelligent, coups critiques enrichis et changements rapides de formation (`Farm`, `Boss`, `Tour`).
+- **Aventure & combats tactiques** : écran de combat théâtre épuré avec console discrète en dessous, 5 décors d’arène en rotation (Forêt, Sanctuaire du crépuscule, Pont de la Lune, Sanctuaire Volcanique, Sommet de Givre), 4 portraits ennemis illustrés (Renégat, Assassin, Seigneur Oni, Shinobi Doré), réactions élémentaires, modificateurs météo par élément, auto-jutsu intelligent, mode Zen et amélioration rapide de l’escouade en un clic.
 - **Introduction cinématique** : logo animé chorégraphié, 3 bandes sonores rythmées synthétisées en Web Audio et effets sonores synchronisés.
-- **Collection & progression** : 12 shinobis avec portraits, raretés (`SR` / `SSR` / `UR`), transcendance (`Ⅰ–Ⅴ`), arbres de talents, liens de duos, passif de capitaine unique et comparateur côte à côte.
-- **Systèmes avancés** : Forge & fusion d’équipement (+1 à +5 avec bonus de set), arbre de maîtrise élémentaire global du clan, marchand itinérant quotidien, passe de saison à 10 paliers, mode Survie infini, Tour des Ombres, raid hebdomadaire, expéditions, chroniques narratives et prestige.
-- **Invocations & confort** : 3 sanctuaires (`×1` / `×10`) avec historique compact des derniers tirages, barre de récompenses prêtes en un clic, rapport de retour hors-ligne animé, simulateur de gains/heure, sous-onglets `Missions` (`Quotidien`, `Défis`, `Saison & Records`), 4 thèmes visuels et ambiances saisonnières (`Thème`, `Cerisiers`, `Lanternes`, `Neige`, `Braises`).
-- **Sauvegarde hybride** : sauvegarde locale automatique + export/import `.json` + synchronisation cloud Firebase optionnelle (et classement / guildes cloud).
+- **Collection, Bestiaire & progression** : 12 shinobis avec portraits, raretés (`SR` / `SSR` / `UR`), transcendance (`Ⅰ–Ⅴ`), arbres de talents, liens de duos, passif de capitaine unique, comparateur côte à côte et **Bestiaire illustré** (onglet Héros) avec paliers et bonus passifs permanents de puissance.
+- **Systèmes avancés** : Forge & fusion d’équipement (+1 à +5 avec bonus de set), arbre de maîtrise élémentaire global du clan, marchand itinérant quotidien, boutique saisonnière, alchimie & serre, passe de saison à 10 paliers, mode Survie infini, Tour des Ombres, raid hebdomadaire, expéditions, chroniques narratives et prestige.
+- **Invocations, confort & accessibilité** : 3 sanctuaires (`×1` / `×10`) avec historique compact des derniers tirages, synthèse des bonus actifs cumulés, ambiances saisonnières et carillons japonais, 4 thèmes visuels, ainsi que des options de **texte agrandi** et de **contraste renforcé**.
+- **Sauvegarde hybride** : sauvegarde locale automatique + export/import `.json` + synchronisation cloud Firebase fiabilisée (reprise réseau automatique, gestion claire des erreurs, avatar et statut de sync en direct).
 
 ## Démarrage local
 
